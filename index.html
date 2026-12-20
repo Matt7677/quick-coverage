@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coverage por obra</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e8edf0;--panel:#f6f8f9;--ink:#14202b;--mute:#5d6b77;--line:#cfd8de;--base:#3b4a9a;--gain:#0f8a73;--warn:#a87a14;--off:#7a4b3a;
+--sans:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;--serif:"Shippori Mincho","Hiragino Mincho ProN","Noto Serif JP",serif}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--panel:#18222a;--ink:#e6edf1;--mute:#93a3af;--line:#2a3843;--base:#8c9bf0;--gain:#3fd0b0;--warn:#e0b04a;--off:#e0907a}}
+*{box-sizing:border-box}
+html{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.55 var(--sans);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:860px;margin:0 auto;padding:28px 18px 60px}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;justify-content:space-between;margin-bottom:22px}
+h1{font:700 30px/1.1 var(--serif);margin:0}
+.status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mute)}
+.on .dot{background:var(--gain)}.off .dot{background:var(--off)}
+.off{color:var(--off)}
+button{font:500 14px var(--sans);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--mute)}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--base);outline-offset:2px}
+.bar-actions{display:flex;gap:8px}
+#banner{display:none;background:var(--panel);border-left:3px solid var(--off);padding:10px 14px;margin-bottom:18px;font-size:14px}
+#banner.show{display:block}
+#cfg{display:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:20px}
+#cfg.show{display:block}
+#cfg label{display:block;margin:6px 0;font-size:14px}
+#cfg input[type=text]{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);width:220px;max-width:100%}
+#decks{columns:2 220px;margin:8px 0}
+.work{display:grid;grid-template-columns:72px 1fr;gap:16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+.cover{width:72px;height:104px;border-radius:4px;object-fit:cover;background:var(--line);display:flex;align-items:center;justify-content:center;font:700 22px var(--serif);color:var(--mute)}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.title{font:700 18px/1.3 var(--serif);margin:0}
+.pct{font:700 30px/1 var(--serif);white-space:nowrap}
+.track{height:12px;background:var(--line);border-radius:3px;display:flex;overflow:hidden;margin:10px 0 6px}
+.seg-base{background:var(--base)}.seg-gain{background:var(--gain)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute)}
+.legend b{color:var(--ink);font-weight:500}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+details{margin-top:8px;font-size:13px}
+summary{cursor:pointer;color:var(--mute)}
+.words{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.w{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:2px 8px;font-size:14px}
+.w small{color:var(--mute);margin-left:5px}
+.w.k{border-color:var(--gain)}
+.empty{color:var(--mute);padding:40px 0;text-align:center}
+@media(max-width:480px){.work{grid-template-columns:56px 1fr;gap:12px}.cover{width:56px;height:82px}.pct{font-size:24px}}
+@media(prefers-reduced-motion:no-preference){.seg-gain,.seg-base{transition:width .4s}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>Coverage por obra</h1>
+    <div id="status" class="status"><span class="dot"></span><span id="stxt">conectando…</span></div>
+  </div>
+  <div class="bar-actions">
+    <button id="refresh">Atualizar</button>
+    <button id="gear" aria-expanded="false" aria-controls="cfg">Configurar</button>
+  </div>
+</header>
+
+<div id="banner"></div>
+
+<section id="cfg" aria-label="Configuração">
+  <label>Endereço do AnkiConnect <input type="text" id="host" placeholder="http://localhost:8765"></label>
+  <label>Campo da palavra <input type="text" id="field" placeholder="Expression"></label>
+  <label><input type="checkbox" id="learned"> Contar só cartas já aprendidas (ignora novas e suspensas)</label>
+  <div><b>Decks</b> <small id="decknote"></small></div>
+  <div id="decks"></div>
+  <button id="save">Salvar e atualizar</button>
+</section>
+
+<div id="list"></div>
+</main>
+
+<script>
+const LS = { cfg: 'cov_cfg', snap: 'cov_snap', data: 'cov_data' };
+const $ = id => document.getElementById(id);
+const defaults = { host: 'http://localhost:8765', field: 'Expression', learned: true, decks: [] };
+let cfg = { ...defaults, ...jget(LS.cfg, {}) };
+let works = [];
+let known = new Set();
+let online = false, syncTime = null;
+
+function jget(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }
+function jset(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+
+async function anki(action, params = {}) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(cfg.host, { method: 'POST', body: JSON.stringify({ action, version: 6, params }), signal: ctl.signal });
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    return j.result;
+  } finally { clearTimeout(t); }
+}
+
+const norm = s => String(s || '').replace(/<[^>]*>/g, '').replace(/\[[^\]]*\]/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, '').trim();
+
+async function loadWorks() {
+  try {
+    const r = await fetch('data.json?' + Date.now());
+    if (!r.ok) throw 0;
+    const d = await r.json();
+    jset(LS.data, d); return d;
+  } catch { return jget(LS.data, []); }
+}
+
+function relevantWords() {
+  const s = new Set();
+  works.forEach(w => (w.vocab || []).forEach(v => s.add(norm(v.word))));
+  return s;
+}
+
+async function fetchKnown() {
+  const rel = relevantWords();
+  const decks = cfg.decks.length ? cfg.decks : await anki('deckNames');
+  const q = '(' + decks.map(d => `"deck:${d.replace(/"/g, '\\"')}"`).join(' or ') + ')' + (cfg.learned ? ' -is:new -is:suspended' : '');
+  const ids = await anki('findNotes', { query: q });
+  const out = new Set();
+  for (let i = 0; i < ids.length; i += 500) {
+    const info = await anki('notesInfo', { notes: ids.slice(i, i + 500) });
+    for (const n of info) {
+      const f = n.fields && n.fields[cfg.field];
+      if (!f) continue;
+      const w = norm(f.value);
+      if (rel.has(w)) out.add(w);
+    }
+  }
+  return out;
+}
+
+function compute(w) {
+  const vocab = w.vocab || [];
+  const total = w.total_tokens || 1;
+  let gainTok = 0; const kn = [], un = [];
+  for (const v of vocab) {
+    if (known.has(norm(v.word))) { gainTok += v.count; kn.push({ p: v.word, o: v.count }); } else un.push({ p: v.word, o: v.count });
+  }
+  const base = Number(w.coverage) || 0;
+  const gain = gainTok / total * 100;
+  const uBase = Number(w.unique_known_pct) || 0;
+  const uGain = w.total_unique ? kn.length / w.total_unique * 100 : 0;
+  kn.sort((a, b) => b.o - a.o); un.sort((a, b) => b.o - a.o);
+  return { base, gain, final: Math.min(100, base + gain), uniq: Math.min(100, uBase + uGain), kn, un };
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const f1 = n => n.toFixed(2).replace('.', ',');
+
+function render() {
+  const el = $('list');
+  if (!works.length) { el.innerHTML = '<div class="empty">Nenhuma obra carregada. Coloque um <code>data.json</code> ao lado deste arquivo.</div>'; return; }
+  const rows = works.map(w => ({ w, c: compute(w) })).sort((a, b) => b.c.final - a.c.final);
+  el.innerHTML = rows.map(({ w, c }) => {
+    const initial = esc((w.title || '?').trim().charAt(0));
+    const cover = w.cover ? `<img class="cover" src="${esc(w.cover)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;cover&quot;>${initial}</div>'">` : `<div class="cover">${initial}</div>`;
+    const nextW = c.un.slice(0, 12).map(x => `<span class="w">${esc(x.p)}<small>${x.o}×</small></span>`).join('');
+    const knW = c.kn.slice(0, 12).map(x => `<span class="w k">${esc(x.p)}<small>${x.o}×</small></span>`).join('');
+    return `<article class="work">${cover}<div>
+      <div class="top"><h2 class="title">${esc(w.title || 'Sem título')}</h2><div class="pct">${f1(c.final)}%</div></div>
+      <div class="track" role="img" aria-label="Fixo ${f1(c.base)}%, Anki +${f1(c.gain)}%"><div class="seg-base" style="width:${c.base}%"></div><div class="seg-gain" style="width:${Math.min(c.gain, 100 - c.base)}%"></div></div>
+      <div class="legend"><span><i class="sw" style="background:var(--base)"></i>fixo <b>${f1(c.base)}%</b></span><span><i class="sw" style="background:var(--gain)"></i>Anki <b>+${f1(c.gain)}%</b> (${c.kn.length} palavras)</span><span>vocab único <b>${f1(c.uniq)}%</b></span><span>faltam <b>${c.un.length}</b></span></div>
+      <details><summary>Palavras</summary>
+        <div class="words" aria-label="Próximas a aprender">${nextW || '<span class="w">nenhuma</span>'}</div>
+        ${knW ? `<div class="words" aria-label="Já no Anki">${knW}</div>` : ''}
+      </details></div></article>`;
+  }).join('');
+}
+
+function setStatus() {
+  const s = $('status'); s.className = 'status ' + (online ? 'on' : 'off');
+  const d = syncTime ? new Date(syncTime).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : null;
+  $('stxt').textContent = online ? `Anki conectado · atualizado ${d}` : (d ? `Offline · último sync ${d}` : 'Offline · sem dados do Anki');
+  const b = $('banner');
+  if (online) b.className = ''; else {
+    b.className = 'show';
+    b.textContent = d ? `Não consegui falar com o AnkiConnect em ${cfg.host}. Mostrando o último cálculo salvo (${d}).`
+      : `Não consegui falar com o AnkiConnect em ${cfg.host} e ainda não há cálculo salvo. Abra o Anki no PC e atualize; só o coverage fixo aparece por enquanto.`;
+  }
+}
+
+async function refresh() {
+  $('stxt').textContent = 'atualizando…';
+  works = await loadWorks();
+  try {
+    await anki('version');
+    known = await fetchKnown();
+    online = true; syncTime = Date.now();
+    jset(LS.snap, { time: syncTime, known: [...known] });
+  } catch (e) {
+    online = false;
+    const snap = jget(LS.snap, null);
+    known = new Set(snap ? snap.known : []); syncTime = snap ? snap.time : null;
+  }
+  setStatus(); render();
+}
+
+async function openCfg() {
+  const c = $('cfg'); const show = !c.classList.contains('show');
+  c.classList.toggle('show', show); $('gear').setAttribute('aria-expanded', show);
+  if (!show) return;
+  $('host').value = cfg.host; $('field').value = cfg.field; $('learned').checked = cfg.learned;
+  const box = $('decks');
+  try {
+    const names = await anki('deckNames');
+    $('decknote').textContent = cfg.decks.length ? '' : '(nenhum marcado = todos)';
+    box.innerHTML = names.map(n => `<label><input type="checkbox" value="${esc(n)}" ${cfg.decks.includes(n) ? 'checked' : ''}> ${esc(n)}</label>`).join('');
+  } catch { box.innerHTML = '<small>Anki fechado: não dá pra listar os decks agora.</small>'; }
+}
+
+$('refresh').onclick = refresh;
+$('gear').onclick = openCfg;
+$('save').onclick = () => {
+  const boxes = [...document.querySelectorAll('#decks input:checked')].map(i => i.value);
+  const hasList = document.querySelector('#decks input');
+  cfg = { host: $('host').value.trim() || defaults.host, field: $('field').value.trim() || defaults.field, learned: $('learned').checked, decks: hasList ? boxes : cfg.decks };
+  jset(LS.cfg, cfg); $('cfg').classList.remove('show'); $('gear').setAttribute('aria-expanded', false); refresh();
+};
+refresh();
+</script>
+</body>
+</html>
