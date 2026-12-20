@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Coverage por obra</title>
+<title>作品ごとのカバー率</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -55,24 +55,24 @@ summary{cursor:pointer;color:var(--mute)}
 <main>
 <header>
   <div>
-    <h1>Coverage por obra</h1>
-    <div id="status" class="status"><span class="dot"></span><span id="stxt">conectando…</span></div>
+    <h1>作品ごとのカバー率</h1>
+    <div id="status" class="status"><span class="dot"></span><span id="stxt">接続中…</span></div>
   </div>
   <div class="bar-actions">
-    <button id="refresh">Atualizar</button>
-    <button id="gear" aria-expanded="false" aria-controls="cfg">Configurar</button>
+    <button id="refresh">更新</button>
+    <button id="gear" aria-expanded="false" aria-controls="cfg">設定</button>
   </div>
 </header>
 
 <div id="banner"></div>
 
-<section id="cfg" aria-label="Configuração">
-  <label>Endereço do AnkiConnect <input type="text" id="host" placeholder="http://localhost:8765"></label>
-  <label>Campo da palavra <input type="text" id="field" placeholder="Expression"></label>
-  <label><input type="checkbox" id="learned"> Contar só cartas já aprendidas (ignora novas e suspensas)</label>
-  <div><b>Decks</b> <small id="decknote"></small></div>
+<section id="cfg" aria-label="設定">
+  <label>AnkiConnectのアドレス <input type="text" id="host" placeholder="http://localhost:8765"></label>
+  <label>単語のフィールド名 <input type="text" id="field" placeholder="Expression"></label>
+  <label><input type="checkbox" id="learned"> 習得済みのカードだけ数える（新規・保留を除く）</label>
+  <div><b>デッキ</b> <small id="decknote"></small></div>
   <div id="decks"></div>
-  <button id="save">Salvar e atualizar</button>
+  <button id="save">保存して更新</button>
 </section>
 
 <div id="list"></div>
@@ -155,7 +155,7 @@ const f1 = n => n.toFixed(2).replace('.', ',');
 
 function render() {
   const el = $('list');
-  if (!works.length) { el.innerHTML = '<div class="empty">Nenhuma obra carregada. Coloque um <code>data.json</code> ao lado deste arquivo.</div>'; return; }
+  if (!works.length) { el.innerHTML = '<div class="empty">作品がありません。このファイルと同じ場所に <code>data.json</code> を置いてください。</div>'; return; }
   const rows = works.map(w => ({ w, c: compute(w) })).sort((a, b) => b.c.final - a.c.final);
   el.innerHTML = rows.map(({ w, c }) => {
     const initial = esc((w.title || '?').trim().charAt(0));
@@ -163,30 +163,30 @@ function render() {
     const nextW = c.un.slice(0, 12).map(x => `<span class="w">${esc(x.p)}<small>${x.o}×</small></span>`).join('');
     const knW = c.kn.slice(0, 12).map(x => `<span class="w k">${esc(x.p)}<small>${x.o}×</small></span>`).join('');
     return `<article class="work">${cover}<div>
-      <div class="top"><h2 class="title">${esc(w.title || 'Sem título')}</h2><div class="pct">${f1(c.final)}%</div></div>
-      <div class="track" role="img" aria-label="Fixo ${f1(c.base)}%, Anki +${f1(c.gain)}%"><div class="seg-base" style="width:${c.base}%"></div><div class="seg-gain" style="width:${Math.min(c.gain, 100 - c.base)}%"></div></div>
-      <div class="legend"><span><i class="sw" style="background:var(--base)"></i>fixo <b>${f1(c.base)}%</b></span><span><i class="sw" style="background:var(--gain)"></i>Anki <b>+${f1(c.gain)}%</b> (${c.kn.length} palavras)</span><span>vocab único <b>${f1(c.uniq)}%</b></span><span>faltam <b>${c.un.length}</b></span></div>
-      <details><summary>Palavras</summary>
-        <div class="words" aria-label="Próximas a aprender">${nextW || '<span class="w">nenhuma</span>'}</div>
-        ${knW ? `<div class="words" aria-label="Já no Anki">${knW}</div>` : ''}
+      <div class="top"><h2 class="title">${esc(w.title || '無題')}</h2><div class="pct">${f1(c.final)}%</div></div>
+      <div class="track" role="img" aria-label="固定 ${f1(c.base)}%、Anki +${f1(c.gain)}%"><div class="seg-base" style="width:${c.base}%"></div><div class="seg-gain" style="width:${Math.min(c.gain, 100 - c.base)}%"></div></div>
+      <div class="legend"><span><i class="sw" style="background:var(--base)"></i>固定 <b>${f1(c.base)}%</b></span><span><i class="sw" style="background:var(--gain)"></i>Anki <b>+${f1(c.gain)}%</b> （${c.kn.length}語）</span><span>異なり語 <b>${f1(c.uniq)}%</b></span><span>未習得 <b>${c.un.length}</b>語</span></div>
+      <details><summary>単語</summary>
+        <div class="words" aria-label="次に覚える単語">${nextW || '<span class="w">なし</span>'}</div>
+        ${knW ? `<div class="words" aria-label="Anki登録済み">${knW}</div>` : ''}
       </details></div></article>`;
   }).join('');
 }
 
 function setStatus() {
   const s = $('status'); s.className = 'status ' + (online ? 'on' : 'off');
-  const d = syncTime ? new Date(syncTime).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : null;
-  $('stxt').textContent = online ? `Anki conectado · atualizado ${d}` : (d ? `Offline · último sync ${d}` : 'Offline · sem dados do Anki');
+  const d = syncTime ? new Date(syncTime).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' }) : null;
+  $('stxt').textContent = online ? `Anki接続中 · 更新 ${d}` : (d ? `オフライン · 最終同期 ${d}` : 'オフライン · Ankiのデータなし');
   const b = $('banner');
   if (online) b.className = ''; else {
     b.className = 'show';
-    b.textContent = d ? `Não consegui falar com o AnkiConnect em ${cfg.host}. Mostrando o último cálculo salvo (${d}).`
-      : `Não consegui falar com o AnkiConnect em ${cfg.host} e ainda não há cálculo salvo. Abra o Anki no PC e atualize; só o coverage fixo aparece por enquanto.`;
+    b.textContent = d ? `${cfg.host} のAnkiConnectに接続できません。最後に保存した計算結果を表示しています（${d}）。`
+      : `${cfg.host} のAnkiConnectに接続できず、保存済みの計算結果もありません。PCでAnkiを開いて更新してください。今は固定カバー率だけ表示されます。`;
   }
 }
 
 async function refresh() {
-  $('stxt').textContent = 'atualizando…';
+  $('stxt').textContent = '更新中…';
   works = await loadWorks();
   try {
     await anki('version');
@@ -209,9 +209,9 @@ async function openCfg() {
   const box = $('decks');
   try {
     const names = await anki('deckNames');
-    $('decknote').textContent = cfg.decks.length ? '' : '(nenhum marcado = todos)';
+    $('decknote').textContent = cfg.decks.length ? '' : '（未選択 = すべて）';
     box.innerHTML = names.map(n => `<label><input type="checkbox" value="${esc(n)}" ${cfg.decks.includes(n) ? 'checked' : ''}> ${esc(n)}</label>`).join('');
-  } catch { box.innerHTML = '<small>Anki fechado: não dá pra listar os decks agora.</small>'; }
+  } catch { box.innerHTML = '<small>Ankiが起動していないため、デッキ一覧を取得できません。</small>'; }
 }
 
 $('refresh').onclick = refresh;
