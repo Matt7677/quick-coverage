@@ -36,7 +36,7 @@ button:hover{border-color:var(--mute)}button:focus-visible,input:focus-visible,s
 .title{font:700 18px/1.3 var(--serif);margin:0}
 .pct{font:700 30px/1 var(--serif);white-space:nowrap}
 .track{height:12px;background:var(--line);border-radius:3px;display:flex;overflow:hidden;margin:10px 0 6px}
-.seg-base{background:var(--base)}.seg-gain{background:var(--gain)}
+.seg-base{background:var(--base)}.seg-gain{background:var(--gain)}.seg-new{background:repeating-linear-gradient(135deg,var(--gain) 0 3px,transparent 3px 6px);opacity:.55}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute)}
 .legend b{color:var(--ink);font-weight:500}
 .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
@@ -48,7 +48,7 @@ summary{cursor:pointer;color:var(--mute)}
 .w.k{border-color:var(--gain)}
 .empty{color:var(--mute);padding:40px 0;text-align:center}
 @media(max-width:480px){.work{grid-template-columns:56px 1fr;gap:12px}.cover{width:56px;height:82px}.pct{font-size:24px}}
-@media(prefers-reduced-motion:no-preference){.seg-gain,.seg-base{transition:width .4s}}
+@media(prefers-reduced-motion:no-preference){.seg-gain,.seg-base,.seg-new{transition:width .4s}}
 </style>
 </head>
 <body>
@@ -84,7 +84,7 @@ const $ = id => document.getElementById(id);
 const defaults = { host: 'http://localhost:8765', field: 'Expression', learned: true, decks: [] };
 let cfg = { ...defaults, ...jget(LS.cfg, {}) };
 let works = [];
-let known = new Set();
+let known = new Set(), neu = new Set();
 let online = false, syncTime = null;
 
 function jget(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }
@@ -117,10 +117,8 @@ function relevantWords() {
   return s;
 }
 
-async function fetchKnown() {
-  const rel = relevantWords();
-  const decks = cfg.decks.length ? cfg.decks : await anki('deckNames');
-  const q = '(' + decks.map(d => `"deck:${d.replace(/"/g, '\\"')}"`).join(' or ') + ')' + (cfg.learned ? ' -is:new -is:suspended' : '');
+async function fetchSet(decks, extra, rel) {
+  const q = '(' + decks.map(d => `"deck:${d.replace(/"/g, '\\"')}"`).join(' or ') + ') ' + extra;
   const ids = await anki('findNotes', { query: q });
   const out = new Set();
   for (let i = 0; i < ids.length; i += 500) {
@@ -135,19 +133,31 @@ async function fetchKnown() {
   return out;
 }
 
+async function fetchSets() {
+  const rel = relevantWords();
+  const decks = cfg.decks.length ? cfg.decks : await anki('deckNames');
+  const k = await fetchSet(decks, cfg.learned ? '-is:new -is:suspended' : '-is:suspended', rel);
+  const nw = await fetchSet(decks, 'is:new -is:suspended', rel);
+  for (const w of k) nw.delete(w);
+  return { known: k, neu: nw };
+}
+
 function compute(w) {
   const vocab = w.vocab || [];
   const total = w.total_tokens || 1;
-  let gainTok = 0; const kn = [], un = [];
+  let gainTok = 0, newTok = 0; const kn = [], un = [], nw = [];
   for (const v of vocab) {
-    if (known.has(norm(v.word))) { gainTok += v.count; kn.push({ p: v.word, o: v.count }); } else un.push({ p: v.word, o: v.count });
+    const k = norm(v.word);
+    if (known.has(k)) { gainTok += v.count; kn.push({ p: v.word, o: v.count }); }
+    else { un.push({ p: v.word, o: v.count }); if (neu.has(k)) { newTok += v.count; nw.push({ p: v.word, o: v.count }); } }
   }
   const base = Number(w.coverage) || 0;
   const gain = gainTok / total * 100;
+  const newGain = newTok / total * 100;
   const uBase = Number(w.unique_known_pct) || 0;
   const uGain = w.total_unique ? kn.length / w.total_unique * 100 : 0;
   kn.sort((a, b) => b.o - a.o); un.sort((a, b) => b.o - a.o);
-  return { base, gain, final: Math.min(100, base + gain), uniq: Math.min(100, uBase + uGain), kn, un };
+  return { base, gain, newGain, nw, target: Math.min(100, base + gain + newGain), final: Math.min(100, base + gain), uniq: Math.min(100, uBase + uGain), kn, un };
 }
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -164,8 +174,8 @@ function render() {
     const knW = c.kn.slice(0, 12).map(x => `<span class="w k">${esc(x.p)}<small>${x.o}×</small></span>`).join('');
     return `<article class="work">${cover}<div>
       <div class="top"><h2 class="title">${esc(w.title || '無題')}</h2><div class="pct">${f1(c.final)}%</div></div>
-      <div class="track" role="img" aria-label="固定 ${f1(c.base)}%、Anki +${f1(c.gain)}%"><div class="seg-base" style="width:${c.base}%"></div><div class="seg-gain" style="width:${Math.min(c.gain, 100 - c.base)}%"></div></div>
-      <div class="legend"><span><i class="sw" style="background:var(--base)"></i>固定 <b>${f1(c.base)}%</b></span><span><i class="sw" style="background:var(--gain)"></i>Anki <b>+${f1(c.gain)}%</b> （${c.kn.length}語）</span><span>異なり語 <b>${f1(c.uniq)}%</b></span><span>未習得 <b>${c.un.length}</b>語</span></div>
+      <div class="track" role="img" aria-label="固定 ${f1(c.base)}%、Anki +${f1(c.gain)}%、新規カード +${f1(c.newGain)}%"><div class="seg-base" style="width:${c.base}%"></div><div class="seg-gain" style="width:${Math.min(c.gain, 100 - c.base)}%"></div><div class="seg-new" style="width:${Math.min(c.newGain, Math.max(0, 100 - c.base - c.gain))}%"></div></div>
+      <div class="legend"><span><i class="sw" style="background:var(--base)"></i>固定 <b>${f1(c.base)}%</b></span><span><i class="sw" style="background:var(--gain)"></i>Anki <b>+${f1(c.gain)}%</b> （${c.kn.length}語）</span><span><i class="sw" style="background:var(--gain);opacity:.55"></i>新規カード <b>+${f1(c.newGain)}%</b>（${c.nw.length}語）</span><span>目標 <b>${f1(c.target)}%</b></span><span>異なり語 <b>${f1(c.uniq)}%</b></span><span>未習得 <b>${c.un.length}</b>語</span></div>
       <details><summary>単語</summary>
         <div class="words" aria-label="次に覚える単語">${nextW || '<span class="w">なし</span>'}</div>
         ${knW ? `<div class="words" aria-label="Anki登録済み">${knW}</div>` : ''}
@@ -190,13 +200,13 @@ async function refresh() {
   works = await loadWorks();
   try {
     await anki('version');
-    known = await fetchKnown();
+    const r = await fetchSets(); known = r.known; neu = r.neu;
     online = true; syncTime = Date.now();
-    jset(LS.snap, { time: syncTime, known: [...known] });
+    jset(LS.snap, { time: syncTime, known: [...known], neu: [...neu] });
   } catch (e) {
     online = false;
     const snap = jget(LS.snap, null);
-    known = new Set(snap ? snap.known : []); syncTime = snap ? snap.time : null;
+    known = new Set(snap ? snap.known : []); neu = new Set(snap && snap.neu ? snap.neu : []); syncTime = snap ? snap.time : null;
   }
   setStatus(); render();
 }
