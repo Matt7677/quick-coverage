@@ -7,9 +7,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#e8edf0;--panel:#f6f8f9;--ink:#14202b;--mute:#5d6b77;--line:#cfd8de;--base:#3b4a9a;--gain:#0f8a73;--warn:#a87a14;--off:#7a4b3a;
+:root{--bg:#e8edf0;--panel:#f6f8f9;--ink:#14202b;--mute:#5d6b77;--line:#cfd8de;--base:#3b4a9a;--gain:#0f8a73;--man:#8a4fa8;--warn:#a87a14;--off:#7a4b3a;
 --sans:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;--serif:"Shippori Mincho","Hiragino Mincho ProN","Noto Serif JP",serif}
-@media(prefers-color-scheme:dark){:root{--bg:#10171d;--panel:#18222a;--ink:#e6edf1;--mute:#93a3af;--line:#2a3843;--base:#8c9bf0;--gain:#3fd0b0;--warn:#e0b04a;--off:#e0907a}}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--panel:#18222a;--ink:#e6edf1;--mute:#93a3af;--line:#2a3843;--base:#8c9bf0;--gain:#3fd0b0;--man:#c99be6;--warn:#e0b04a;--off:#e0907a}}
 *{box-sizing:border-box}
 html{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.55 var(--sans);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
@@ -46,6 +46,10 @@ summary{cursor:pointer;color:var(--mute)}
 .w{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:2px 8px;font-size:14px}
 .w small{color:var(--mute);margin-left:5px}
 .w.k{border-color:var(--gain)}
+button.w{font:inherit;font-size:14px;padding:4px 10px}
+.w.m{border-color:var(--man);color:var(--man)}
+.seg-man{background:var(--man)}
+.hint{margin:8px 0 0;color:var(--mute)}
 .empty{color:var(--mute);padding:40px 0;text-align:center}
 @media(max-width:480px){.work{grid-template-columns:56px 1fr;gap:12px}.cover{width:56px;height:82px}.pct{font-size:24px}}
 @media(prefers-reduced-motion:no-preference){.seg-gain,.seg-base,.seg-new{transition:width .4s}}
@@ -68,7 +72,7 @@ summary{cursor:pointer;color:var(--mute)}
 
 <section id="cfg" aria-label="設定">
   <label>AnkiConnectのアドレス <input type="text" id="host" placeholder="http://localhost:8765"></label>
-  <label>単語のフィールド名 <input type="text" id="field" placeholder="Expression"></label>
+  <label>単語のフィールド名（優先順、カンマ区切り） <input type="text" id="field" placeholder="Expression, Word"></label>
   <label><input type="checkbox" id="learned"> 習得済みのカードだけ数える（新規・保留を除く）</label>
   <div><b>デッキ</b> <small id="decknote"></small></div>
   <div id="decks"></div>
@@ -79,12 +83,13 @@ summary{cursor:pointer;color:var(--mute)}
 </main>
 
 <script>
-const LS = { cfg: 'cov_cfg', snap: 'cov_snap', data: 'cov_data' };
+const LS = { cfg: 'cov_cfg', snap: 'cov_snap', data: 'cov_data', manual: 'cov_manual' };
 const $ = id => document.getElementById(id);
 const defaults = { host: 'http://localhost:8765', field: 'Expression', learned: true, decks: [] };
 let cfg = { ...defaults, ...jget(LS.cfg, {}) };
 let works = [];
 let known = new Set(), neu = new Set();
+let manual = new Set(jget(LS.manual, []));
 let online = false, syncTime = null;
 
 function jget(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }
@@ -117,6 +122,16 @@ function relevantWords() {
   return s;
 }
 
+// 優先順に並んだフィールドから、最初に中身があるものを使う
+function pickWord(fields) {
+  for (const name of cfg.field.split(/[,、，]/)) {
+    const f = fields[name.trim()];
+    const w = f ? norm(f.value) : '';
+    if (w) return w;
+  }
+  return '';
+}
+
 async function fetchSet(decks, extra, rel) {
   const q = '(' + decks.map(d => `"deck:${d.replace(/"/g, '\\"')}"`).join(' or ') + ') ' + extra;
   const ids = await anki('findNotes', { query: q });
@@ -124,9 +139,7 @@ async function fetchSet(decks, extra, rel) {
   for (let i = 0; i < ids.length; i += 500) {
     const info = await anki('notesInfo', { notes: ids.slice(i, i + 500) });
     for (const n of info) {
-      const f = n.fields && n.fields[cfg.field];
-      if (!f) continue;
-      const w = norm(f.value);
+      const w = pickWord(n.fields || {});
       if (rel.has(w)) out.add(w);
     }
   }
@@ -145,39 +158,49 @@ async function fetchSets() {
 function compute(w) {
   const vocab = w.vocab || [];
   const total = w.total_tokens || 1;
-  let gainTok = 0, newTok = 0; const kn = [], un = [], nw = [];
+  let gainTok = 0, newTok = 0, manTok = 0; const kn = [], un = [], nw = [], mn = [];
   for (const v of vocab) {
     const k = norm(v.word);
-    if (known.has(k)) { gainTok += v.count; kn.push({ p: v.word, o: v.count }); }
+    if (!known.has(k) && manual.has(k)) { manTok += v.count; mn.push({ p: v.word, o: v.count }); }
+    else if (known.has(k)) { gainTok += v.count; kn.push({ p: v.word, o: v.count }); }
     else { un.push({ p: v.word, o: v.count }); if (neu.has(k)) { newTok += v.count; nw.push({ p: v.word, o: v.count }); } }
   }
   const base = Number(w.coverage) || 0;
   const gain = gainTok / total * 100;
   const newGain = newTok / total * 100;
   const uBase = Number(w.unique_known_pct) || 0;
-  const uGain = w.total_unique ? kn.length / w.total_unique * 100 : 0;
-  kn.sort((a, b) => b.o - a.o); un.sort((a, b) => b.o - a.o);
-  return { base, gain, newGain, nw, target: Math.min(100, base + gain + newGain), final: Math.min(100, base + gain), uniq: Math.min(100, uBase + uGain), kn, un };
+  const manGain = manTok / total * 100;
+  const uGain = w.total_unique ? (kn.length + mn.length) / w.total_unique * 100 : 0;
+  kn.sort((a, b) => b.o - a.o); un.sort((a, b) => b.o - a.o); mn.sort((a, b) => b.o - a.o);
+  return { base, gain, newGain, manGain, mn, nw, target: Math.min(100, base + gain + manGain + newGain), final: Math.min(100, base + gain + manGain), uniq: Math.min(100, uBase + uGain), kn, un };
 }
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const f1 = n => n.toFixed(2).replace('.', ',');
 
-function render() {
+let order = [];
+function render(resort = true) {
   const el = $('list');
   if (!works.length) { el.innerHTML = '<div class="empty">作品がありません。このファイルと同じ場所に <code>data.json</code> を置いてください。</div>'; return; }
-  const rows = works.map(w => ({ w, c: compute(w) })).sort((a, b) => b.c.final - a.c.final);
-  el.innerHTML = rows.map(({ w, c }) => {
+  const open = new Set([...el.querySelectorAll('details[open]')].map(d => d.dataset.id));
+  if (resort) order = [...works].sort((a, b) => compute(b).final - compute(a).final);
+  const rows = order.map(w => ({ w, c: compute(w) }));
+  el.innerHTML = rows.map(({ w, c }, i) => {
+    const id = esc(w.title || String(i));
+    const mark = (x, m) => `<button type="button" class="w${m ? ' m' : ''}" data-w="${esc(norm(x.p))}" aria-pressed="${m}">${m ? '✓ ' : ''}${esc(x.p)}<small>${x.o}×</small></button>`;
+    const manW = c.mn.map(x => mark(x, true)).join('');
     const initial = esc((w.title || '?').trim().charAt(0));
     const cover = w.cover ? `<img class="cover" src="${esc(w.cover)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;cover&quot;>${initial}</div>'">` : `<div class="cover">${initial}</div>`;
-    const nextW = c.un.slice(0, 12).map(x => `<span class="w">${esc(x.p)}<small>${x.o}×</small></span>`).join('');
+    const nextW = c.un.slice(0, 12).map(x => mark(x, false)).join('');
     const knW = c.kn.slice(0, 12).map(x => `<span class="w k">${esc(x.p)}<small>${x.o}×</small></span>`).join('');
     return `<article class="work">${cover}<div>
       <div class="top"><h2 class="title">${esc(w.title || '無題')}</h2><div class="pct">${f1(c.final)}%</div></div>
-      <div class="track" role="img" aria-label="固定 ${f1(c.base)}%、Anki +${f1(c.gain)}%、新規カード +${f1(c.newGain)}%"><div class="seg-base" style="width:${c.base}%"></div><div class="seg-gain" style="width:${Math.min(c.gain, 100 - c.base)}%"></div><div class="seg-new" style="width:${Math.min(c.newGain, Math.max(0, 100 - c.base - c.gain))}%"></div></div>
-      <div class="legend"><span><i class="sw" style="background:var(--base)"></i>固定 <b>${f1(c.base)}%</b></span><span><i class="sw" style="background:var(--gain)"></i>Anki <b>+${f1(c.gain)}%</b> （${c.kn.length}語）</span><span><i class="sw" style="background:var(--gain);opacity:.55"></i>新規カード <b>+${f1(c.newGain)}%</b>（${c.nw.length}語）</span><span>目標 <b>${f1(c.target)}%</b></span><span>異なり語 <b>${f1(c.uniq)}%</b></span><span>未習得 <b>${c.un.length}</b>語</span></div>
-      <details><summary>単語</summary>
+      <div class="track" role="img" aria-label="固定 ${f1(c.base)}%、Anki +${f1(c.gain)}%、手動 +${f1(c.manGain)}%、新規カード +${f1(c.newGain)}%"><div class="seg-base" style="width:${c.base}%"></div><div class="seg-gain" style="width:${Math.min(c.gain, 100 - c.base)}%"></div><div class="seg-man" style="width:${Math.min(c.manGain, Math.max(0, 100 - c.base - c.gain))}%"></div><div class="seg-new" style="width:${Math.min(c.newGain, Math.max(0, 100 - c.base - c.gain - c.manGain))}%"></div></div>
+      <div class="legend"><span><i class="sw" style="background:var(--base)"></i>固定 <b>${f1(c.base)}%</b></span><span><i class="sw" style="background:var(--gain)"></i>Anki <b>+${f1(c.gain)}%</b> （${c.kn.length}語）</span><span><i class="sw" style="background:var(--man)"></i>手動 <b>+${f1(c.manGain)}%</b> （${c.mn.length}語）</span><span><i class="sw" style="background:var(--gain);opacity:.55"></i>新規カード <b>+${f1(c.newGain)}%</b>（${c.nw.length}語）</span><span>目標 <b>${f1(c.target)}%</b></span><span>異なり語 <b>${f1(c.uniq)}%</b></span><span>未習得 <b>${c.un.length}</b>語</span></div>
+      <details data-id="${id}" ${open.has(id) ? 'open' : ''}><summary>単語</summary>
+        <p class="hint">単語を押すと「知っている」に追加、もう一度押すと解除します。</p>
         <div class="words" aria-label="次に覚える単語">${nextW || '<span class="w">なし</span>'}</div>
+        ${manW ? `<div class="words" aria-label="手動でマークした単語">${manW}</div>` : ''}
         ${knW ? `<div class="words" aria-label="Anki登録済み">${knW}</div>` : ''}
       </details></div></article>`;
   }).join('');
@@ -224,6 +247,14 @@ async function openCfg() {
   } catch { box.innerHTML = '<small>Ankiが起動していないため、デッキ一覧を取得できません。</small>'; }
 }
 
+$('list').onclick = e => {
+  const b = e.target.closest('button[data-w]');
+  if (!b) return;
+  const k = b.dataset.w;
+  manual.has(k) ? manual.delete(k) : manual.add(k);
+  jset(LS.manual, [...manual]);
+  render(false);
+};
 $('refresh').onclick = refresh;
 $('gear').onclick = openCfg;
 $('save').onclick = () => {
